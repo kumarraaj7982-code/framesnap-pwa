@@ -13,14 +13,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307070d'/%3E%3Cpath d='M14 24V14h10M40 14h10v10M50 40v10H40M24 50H14V40' fill='none' stroke='%238b5cf6' stroke-width='4'/%3E%3Cpath d='M26 22l18 10-18 10z' fill='%23ff246e'/%3E%3C/svg%3E">
   <script>
-    /* Runs before anything else so the browser's install event is never missed. */
     var installPrompt = null;
     addEventListener("beforeinstallprompt", function (event) {
       event.preventDefault();
       installPrompt = event;
     });
 
-    /* Inline manifest. It is built at runtime because an inline manifest needs absolute URLs, and those depend on where this file is hosted. */
     (function () {
       if (!/^https?:$/.test(location.protocol)) return;
       function icon(size) {
@@ -261,7 +259,7 @@
         <div class="field">
           <label for="urls">Video URLs</label>
           <textarea id="urls" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="urls-hint" placeholder="https://example.com/clip-one.mp4&#10;https://example.com/clip-two.mp4"></textarea>
-          <p class="hint" id="urls-hint">One direct video link per line, such as .mp4 or .webm.</p>
+          <p class="hint" id="urls-hint">One direct video link per line. Direct CORS first, then proxy fallback.</p>
         </div>
 
         <fieldset class="field">
@@ -278,7 +276,7 @@
         <div class="field">
           <label for="key">ImgBB API key</label>
           <input id="key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
-          <p class="hint" id="key-hint">Paste it once. It is saved only in this browser and sent only to ImgBB.</p>
+          <p class="hint" id="key-hint">Paste it once. Saved only in this browser and sent only to ImgBB.</p>
         </div>
 
         <div class="field">
@@ -367,6 +365,13 @@
     const KEY_STORAGE = "framegrab.imgbb-key";
     const $ = (id) => document.getElementById(id);
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    const CANDIDATES = [
+      { label: "direct", build: (u) => u },
+      { label: "corsproxy", build: (u) => "https://corsproxy.io/?" + encodeURIComponent(u) },
+      { label: "allorigins", build: (u) => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u) },
+      { label: "codetabs", build: (u) => "https://api.codetabs.com/v1/proxy?quest=" + encodeURIComponent(u) }
+    ];
 
     let items = [];
     let run = null;
@@ -494,7 +499,7 @@
       }
     }
 
-    async function checkVideo(video, url, signal) {
+    async function checkVideo(video, originalUrl, signal) {
       const started = performance.now();
       const deadline = started + CHECK_MS;
       const passed = { meta: false, play: false, buffer: false };
@@ -520,7 +525,7 @@
         return "Timed out after 15 seconds: " + stage;
       });
       if (loadFailed) {
-        const blocked = !passed.meta && await opensWithoutCors(url, deadline, signal);
+        const blocked = !passed.meta && await opensWithoutCors(originalUrl, deadline, signal);
         throw new Error(blocked ? "CORS block: the host does not let web pages read this video" : "Could not open: dead link, unsupported format or blocked by the host");
       }
     }
@@ -620,21 +625,41 @@
       const { position, key, signal } = options;
       const label = "Video " + (index + 1) + " of " + items.length;
       let video = null;
-      ["meta", "play", "buffer"].forEach((name) => setStep(name, false));
       try {
         const url = parseUrl(item.url);
         if (!url) throw new Error("Not a valid http or https link");
         item.fileName = fileNameFor(url, index, position);
-        $("status").textContent = label + ": testing";
-        log("Testing " + item.url);
-        video = createVideo(item.url, true);
-        $("stage").append(video);
-        await checkVideo(video, item.url, signal);
-        setCountdown(0);
-        $("status").textContent = label + ": capturing";
-        const frame = await captureFrame(video, position, signal);
-        disposeVideo(video);
-        video = null;
+
+        let frame = null;
+        let lastError = null;
+
+        for (const candidate of CANDIDATES) {
+          if (signal.aborted) throw new Error("Stopped");
+          ["meta", "play", "buffer"].forEach((name) => setStep(name, false));
+          const candidateUrl = candidate.build(item.url);
+          $("status").textContent = label + ": testing (" + candidate.label + ")";
+          log("Testing [" + candidate.label + "] " + item.url);
+          video = createVideo(candidateUrl, true);
+          $("stage").append(video);
+          try {
+            await checkVideo(video, item.url, signal);
+            setCountdown(0);
+            $("status").textContent = label + ": capturing (" + candidate.label + ")";
+            frame = await captureFrame(video, position, signal);
+            disposeVideo(video);
+            video = null;
+            break;
+          } catch (err) {
+            lastError = err;
+            disposeVideo(video);
+            video = null;
+            if (signal.aborted) throw err;
+            log("Fallback from " + candidate.label + ": " + err.message, "error");
+          }
+        }
+
+        if (!frame) throw (lastError || new Error("Could not capture frame"));
+
         item.time = frame.time;
         item.note = frame.note;
         item.width = frame.width;
