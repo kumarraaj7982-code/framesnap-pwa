@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Framegrab: video links to photos</title>
+  <meta name="description" content="Paste direct video links, capture a photo from each one and get ImgBB image links back.">
+  <meta name="theme-color" content="#07070d">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Framegrab">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307070d'/%3E%3Cpath d='M14 24V14h10M40 14h10v10M50 40v10H40M24 50H14V40' fill='none' stroke='%238b5cf6' stroke-width='4'/%3E%3Cpath d='M26 22l18 10-18 10z' fill='%23ff246e'/%3E%3C/svg%3E">
+  <script>
+    /* Runs before anything else so the browser's install event is never missed. */
+    var installPrompt = null;
+    addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      installPrompt = event;
+    });
+
+    /* Inline manifest. It is built at runtime because an inline manifest needs absolute URLs, and those depend on where this file is hosted. */
+    (function () {
+      if (!/^https?:$/.test(location.protocol)) return;
+      function icon(size) {
+        var canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        var c = canvas.getContext("2d");
+        c.scale(size / 64, size / 64);
+        c.fillStyle = "#07070d";
+        c.fillRect(0, 0, 64, 64);
+        c.strokeStyle = "#8b5cf6";
+        c.lineWidth = 3.5;
+        c.stroke(new Path2D("M16 25V16h9M39 16h9v9M48 39v9h-9M25 48h-9v-9"));
+        c.fillStyle = "#ff246e";
+        c.fill(new Path2D("M27 24l15 8-15 8z"));
+        return canvas.toDataURL("image/png");
+      }
+      function addLink(rel, href) {
+        var link = document.createElement("link");
+        link.rel = rel;
+        link.href = href;
+        document.head.appendChild(link);
+      }
+      try {
+        var page = location.origin + location.pathname;
+        var small = icon(192), large = icon(512);
+        var manifest = {
+          id: page,
+          name: "Framegrab",
+          short_name: "Framegrab",
+          description: "Capture photos from direct video links.",
+          start_url: page,
+          scope: new URL("./", page).href,
+          display: "standalone",
+          background_color: "#07070d",
+          theme_color: "#07070d",
+          icons: [
+            { src: small, sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: large, sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: large, sizes: "512x512", type: "image/png", purpose: "maskable" }
+          ]
+        };
+        addLink("manifest", URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" })));
+        addLink("apple-touch-icon", small);
+      } catch (error) {
+        console.warn("Install metadata unavailable", error);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --base: #07070d;
+      --pink: #ff246e;
+      --violet: #8b5cf6;
+      --violet-text: #bda6ff;
+      --pink-text: #ff7ba6;
+      --text: #f3f1fa;
+      --muted: #aaa6bd;
+      --glass: rgba(255, 255, 255, .045);
+      --well: rgba(3, 3, 8, .55);
+      --line: rgba(255, 255, 255, .11);
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { background: var(--base); -webkit-text-size-adjust: 100%; }
+    body { margin: 0; color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(70vmax 50vmax at 100% -5%, rgba(139, 92, 246, .30), transparent 65%),
+        radial-gradient(60vmax 45vmax at -15% 55%, rgba(255, 36, 110, .17), transparent 65%),
+        var(--base);
+    }
+    h1, h2, p { margin: 0; }
+    button, input, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--violet-text); outline-offset: 2px; }
+    a { color: var(--violet-text); overflow-wrap: anywhere; }
+    .app {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: calc(16px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      display: grid;
+      gap: 16px;
+    }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 8px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand svg { width: 38px; height: 38px; flex: none; }
+    .brand h1 { font-size: 1.3rem; line-height: 1.2; font-weight: 750; letter-spacing: -.02em; }
+    .glass {
+      background: var(--glass);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      -webkit-backdrop-filter: blur(22px) saturate(140%);
+      backdrop-filter: blur(22px) saturate(140%);
+      min-width: 0;
+    }
+    .panel { padding: 18px; }
+    .panel h2, .section-title { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; }
+    .workspace { display: grid; gap: 16px; }
+    .controls { display: grid; gap: 20px; align-content: start; }
+    .field { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+    .field > label, legend { font-weight: 650; padding: 0; }
+    legend { margin-bottom: 8px; }
+    .hint { color: var(--muted); font-size: .875rem; }
+    textarea, input[type="password"] {
+      width: 100%;
+      background: var(--well);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 16px;
+    }
+    textarea { display: block; resize: vertical; min-height: 150px; line-height: 1.55; }
+    ::placeholder { color: #89859c; opacity: 1; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chips label { position: relative; }
+    .chips input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .chips span { display: block; padding: 10px 15px; border-radius: 99px; border: 1px solid var(--line); background: var(--glass); font-weight: 600; font-size: .94rem; }
+    .chips input:checked + span { background: var(--violet); border-color: var(--violet); color: var(--base); }
+    .chips input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 9px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, .07);
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255, 255, 255, .13); }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .btn.primary { background: var(--pink); border-color: var(--pink); color: var(--base); font-weight: 750; font-size: 1.05rem; min-height: 54px; flex: 1; }
+    .btn.primary:hover:not(:disabled) { background: #ff4a87; }
+    .actions { display: flex; gap: 10px; }
+    .message { color: var(--pink-text); font-size: .94rem; }
+    .monitor { display: grid; gap: 14px; align-content: start; }
+    .stage {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #020205;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+      text-align: center;
+    }
+    .stage p { padding: 16px; max-width: 32ch; font-size: .94rem; }
+    .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .countdown { height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+    .countdown i { display: block; height: 100%; background: var(--pink); transform-origin: left; transform: scaleX(0); }
+    .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .9rem; color: var(--muted); }
+    .steps li::before { content: "○"; margin-right: 6px; }
+    .steps li.ok { color: var(--text); }
+    .steps li.ok::before { content: "✓"; color: var(--violet-text); font-weight: 800; }
+    .log {
+      list-style: none;
+      margin: 0;
+      padding: 10px 12px;
+      height: 170px;
+      overflow: auto;
+      background: var(--well);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      font: .8rem/1.5 var(--mono);
+      color: var(--muted);
+    }
+    .log li { overflow-wrap: anywhere; padding: 2px 0; }
+    .log .error { color: var(--pink-text); }
+    .log .success { color: var(--violet-text); }
+    .photos { display: grid; gap: 12px; padding-top: 8px; }
+    .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+    .card { overflow: hidden; display: flex; flex-direction: column; }
+    .card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #020205; }
+    .card-body { padding: 14px; display: grid; gap: 10px; align-content: start; flex: 1; }
+    .card dl { margin: 0; display: grid; gap: 8px; }
+    .card dt { color: var(--muted); font-size: .8rem; }
+    .card dd { margin: 0; font-size: .86rem; overflow-wrap: anywhere; }
+    .card .url { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .card .failed { color: var(--pink-text); }
+    .card .btn { margin-top: auto; width: 100%; text-decoration: none; color: var(--text); }
+    .outputs { display: grid; gap: 14px; padding-top: 8px; }
+    .output { padding: 16px; display: grid; gap: 12px; }
+    .output-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .output-head label { font-weight: 700; line-height: 1.3; }
+    .output-head output { color: var(--muted); font-weight: 500; }
+    .output textarea { min-height: 130px; font-size: .84rem; white-space: pre; overflow: auto; }
+    dialog {
+      width: min(480px, calc(100vw - 32px));
+      max-height: calc(100dvh - 32px);
+      overflow: auto;
+      color: var(--text);
+      background: #14131f;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 20px;
+    }
+    dialog::backdrop { background: rgba(3, 3, 8, .72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+    dialog h2 { font-size: 1.2rem; }
+    .guide { display: grid; gap: 10px; margin: 16px 0; }
+    .guide section { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+    .guide section.current { border-color: var(--violet); background: rgba(139, 92, 246, .13); }
+    .guide h3 { margin: 0 0 4px; font-size: 1rem; }
+    .guide ol { margin: 0; padding-left: 20px; color: #cfcbdd; font-size: .94rem; }
+    dialog .btn { width: 100%; }
+    @media (min-width: 860px) {
+      .app { padding-inline: 28px; gap: 20px; }
+      .workspace { grid-template-columns: 1.08fr 1fr; gap: 20px; }
+      .panel { padding: 24px; }
+      .outputs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M8 22V8h14M42 8h14v14M56 42v14H42M22 56H8V42" fill="none" stroke="#8b5cf6" stroke-width="5"/>
+          <path d="M25 20l22 12-22 12z" fill="#ff246e"/>
+        </svg>
+        <h1>Framegrab</h1>
+      </div>
+      <button class="btn" id="install" type="button">Install App</button>
+    </header>
+
+    <main class="workspace">
+      <form class="glass panel controls" id="form" novalidate>
+        <div class="field">
+          <label for="urls">Video URLs</label>
+          <textarea id="urls" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="urls-hint" placeholder="https://example.com/clip-one.mp4&#10;https://example.com/clip-two.mp4"></textarea>
+          <p class="hint" id="urls-hint">One direct video link per line, such as .mp4 or .webm.</p>
+        </div>
+
+        <fieldset class="field">
+          <legend>Capture position</legend>
+          <div class="chips">
+            <label><input type="radio" name="position" value="10s" checked><span>10th Second</span></label>
+            <label><input type="radio" name="position" value="10"><span>10%</span></label>
+            <label><input type="radio" name="position" value="30"><span>30%</span></label>
+            <label><input type="radio" name="position" value="50"><span>50%</span></label>
+            <label><input type="radio" name="position" value="70"><span>70%</span></label>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="key">ImgBB API key</label>
+          <input id="key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
+          <p class="hint" id="key-hint">Paste it once. It is saved only in this browser and sent only to ImgBB.</p>
+        </div>
+
+        <div class="field">
+          <div class="actions">
+            <button class="btn primary" id="extract" type="submit">Extract Photos</button>
+            <button class="btn" id="stop" type="button" hidden>Stop</button>
+          </div>
+          <p class="message" id="message" role="alert" hidden></p>
+          <p class="hint">Keep this screen open while it runs. Phones pause videos in the background.</p>
+        </div>
+      </form>
+
+      <section class="glass panel monitor" aria-labelledby="monitor-title">
+        <h2 id="monitor-title">Video check</h2>
+        <div class="stage" id="stage"><p id="stage-text">Each video plays here while it is tested, for up to 15 seconds.</p></div>
+        <div class="countdown"><i id="countdown"></i></div>
+        <ul class="steps">
+          <li id="step-meta">Metadata</li>
+          <li id="step-play">Playback</li>
+          <li id="step-buffer">Buffering</li>
+        </ul>
+        <p id="status" role="status">Ready</p>
+        <ul class="log" id="log" aria-label="Activity log" tabindex="0"><li>No activity yet.</li></ul>
+      </section>
+    </main>
+
+    <section class="photos" id="photos" aria-labelledby="photos-title" hidden>
+      <h2 class="section-title" id="photos-title">Photos</h2>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <section class="outputs" aria-label="Link lists">
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-videos">Video Links <output id="count-videos">0</output></label>
+          <button class="btn" type="button" data-copy="out-videos" disabled>Copy</button>
+        </div>
+        <textarea id="out-videos" readonly placeholder="Successful video links appear here."></textarea>
+      </div>
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-images">Image Links <output id="count-images">0</output></label>
+          <button class="btn" type="button" data-copy="out-images" disabled>Copy</button>
+        </div>
+        <textarea id="out-images" readonly placeholder="ImgBB image links appear here."></textarea>
+      </div>
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-failed">Error / Failed Video Links <output id="count-failed">0</output></label>
+          <button class="btn" type="button" data-copy="out-failed" disabled>Copy</button>
+        </div>
+        <textarea id="out-failed" readonly placeholder="Links that could not be used appear here."></textarea>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <h2 id="guide-title">Add to Home Screen</h2>
+    <p class="hint">Your browser did not offer its own install prompt, so add it by hand.</p>
+    <div class="guide">
+      <section data-platform="android">
+        <h3>Android Chrome</h3>
+        <ol><li>Tap the ⋮ menu.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Confirm with <b>Install</b> or <b>Add</b>.</li></ol>
+      </section>
+      <section data-platform="ios">
+        <h3>iPhone Safari</h3>
+        <ol><li>Tap the Share button.</li><li>Scroll and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol>
+      </section>
+      <section data-platform="desktop">
+        <h3>Desktop</h3>
+        <ol>
+          <li>Chrome or Edge: click the install icon in the address bar, or look for the install option in the browser menu.</li>
+          <li>Safari on Mac: choose <b>File</b>, then <b>Add to Dock</b>.</li>
+        </ol>
+      </section>
+    </div>
+    <form method="dialog"><button class="btn">Close</button></form>
+  </dialog>
+
+  <script>
+    "use strict";
+    const CHECK_MS = 15000;
+    const SEEK_MS = 15000;
+    const UPLOAD_MS = 60000;
+    const UPLOAD_URL = "https://api.imgbb.com/1/upload";
+    const KEY_STORAGE = "framegrab.imgbb-key";
+    const $ = (id) => document.getElementById(id);
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    let items = [];
+    let run = null;
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function log(text, type) {
+      const time = new Date().toLocaleTimeString([], { hour12: false });
+      $("log").append(el("li", type, time + " " + text));
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+
+    function showMessage(text, field) {
+      $("message").textContent = text;
+      $("message").hidden = !text;
+      if (field) field.focus();
+    }
+
+    function setStep(name, ok) { $("step-" + name).classList.toggle("ok", ok); }
+    function setCountdown(fraction) { $("countdown").style.transform = "scaleX(" + Math.max(0, Math.min(1, fraction)) + ")"; }
+    function formatTime(seconds) {
+      const minutes = Math.floor(seconds / 60);
+      return minutes + ":" + (seconds - minutes * 60).toFixed(1).padStart(4, "0");
+    }
+
+    function renderOutputs() {
+      const done = items.filter((item) => item.state === "done");
+      const lists = {
+        videos: done.map((item) => item.url),
+        images: done.map((item) => item.imageUrl),
+        failed: items.filter((item) => item.state === "failed").map((item) => item.url)
+      };
+      for (const [name, lines] of Object.entries(lists)) {
+        $("out-" + name).value = lines.join("\n");
+        $("count-" + name).textContent = lines.length;
+        document.querySelector('[data-copy="out-' + name + '"]').disabled = !lines.length;
+      }
+    }
+
+    function link(href, className) {
+      const a = el("a", className, href);
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      return a;
+    }
+
+    function renderCard(item) {
+      if (!item.previewUrl) return;
+      const card = el("article", "glass card");
+      const img = el("img");
+      img.src = item.previewUrl;
+      img.alt = "Frame captured at " + formatTime(item.time);
+      const list = el("dl");
+      const addRow = (label, content) => {
+        const row = el("div");
+        const value = el("dd");
+        value.append(content);
+        row.append(el("dt", "", label), value);
+        list.append(row);
+      };
+      addRow("Captured at", formatTime(item.time) + ", " + item.width + " × " + item.height + (item.note ? ". " + item.note : ""));
+      addRow("Source video", link(item.url, "url"));
+      if (item.state === "done") addRow("ImgBB link", link(item.imageUrl));
+      else if (item.state === "failed") addRow("ImgBB link", el("span", "failed", item.error));
+      else if (item.state === "stopped") addRow("ImgBB link", "Stopped before the upload finished");
+      else addRow("ImgBB link", "Uploading…");
+      const download = el("a", "btn", "Download JPG");
+      download.href = item.previewUrl;
+      download.download = item.fileName + ".jpg";
+      const body = el("div", "card-body");
+      body.append(list, download);
+      card.append(img, body);
+      if (item.card) item.card.replaceWith(card);
+      else $("grid").append(card);
+      item.card = card;
+      $("photos").hidden = false;
+    }
+
+    async function waitFor(check, deadline, signal, timeoutMessage) {
+      for (;;) {
+        if (signal.aborted) throw new Error("Stopped");
+        if (check()) return;
+        if (performance.now() >= deadline) throw new Error(timeoutMessage());
+        await sleep(80);
+      }
+    }
+
+    function createVideo(url, readable) {
+      const video = document.createElement("video");
+      if (readable) video.crossOrigin = "anonymous";
+      video.muted = true;
+      video.playsInline = true;
+      video.setAttribute("muted", "");
+      video.setAttribute("playsinline", "");
+      video.preload = "auto";
+      video.src = url;
+      return video;
+    }
+
+    function disposeVideo(video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.remove();
+    }
+
+    async function opensWithoutCors(url, deadline, signal) {
+      const video = createVideo(url, false);
+      try {
+        await waitFor(() => {
+          if (video.error) throw new Error("Unavailable");
+          return video.readyState >= 1;
+        }, deadline, signal, () => "Unavailable");
+        return true;
+      } catch (error) {
+        return false;
+      } finally {
+        disposeVideo(video);
+      }
+    }
+
+    async function checkVideo(video, url, signal) {
+      const started = performance.now();
+      const deadline = started + CHECK_MS;
+      const passed = { meta: false, play: false, buffer: false };
+      let playError = null;
+      video.play().catch((error) => {
+        if (error.name === "NotAllowedError") {
+          playError = new Error("This browser blocked playback. On iPhone, turn off Low Power Mode");
+        }
+      });
+      let loadFailed = false;
+      await waitFor(() => {
+        setCountdown(1 - (performance.now() - started) / CHECK_MS);
+        if (playError) throw playError;
+        if (video.error) { loadFailed = true; return true; }
+        if (video.readyState >= 2 && !video.videoWidth) throw new Error("The link has no video picture");
+        passed.meta = passed.meta || video.readyState >= 1;
+        passed.play = passed.play || video.currentTime > 0.05 || video.ended;
+        passed.buffer = passed.buffer || video.readyState >= 3 || video.ended;
+        for (const name in passed) setStep(name, passed[name]);
+        return passed.meta && passed.play && passed.buffer;
+      }, deadline, signal, () => {
+        const stage = !passed.meta ? "metadata never loaded" : !passed.play ? "playback never started" : "buffering never caught up";
+        return "Timed out after 15 seconds: " + stage;
+      });
+      if (loadFailed) {
+        const blocked = !passed.meta && await opensWithoutCors(url, deadline, signal);
+        throw new Error(blocked ? "CORS block: the host does not let web pages read this video" : "Could not open: dead link, unsupported format or blocked by the host");
+      }
+    }
+
+    function chooseTime(duration, position) {
+      const fixed = Number.isFinite(duration) && duration > 0;
+      if (position === "10s") {
+        if (!fixed || duration > 10) return { time: 10, note: "" };
+        return { time: duration / 2, note: "Shorter than 10 seconds, so the midpoint was used" };
+      }
+      if (!fixed) throw new Error("The video has no fixed length, so a % position cannot be used");
+      return { time: duration * Number(position) / 100, note: "" };
+    }
+
+    function isBlack(source) {
+      const size = 48;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.drawImage(source, 0, 0, size, size);
+      const data = context.getImageData(0, 0, size, size).data;
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] < 18) dark++;
+      }
+      return dark / (size * size) >= 0.98;
+    }
+
+    async function captureFrame(video, position, signal) {
+      const { time, note } = chooseTime(video.duration, position);
+      video.pause();
+      video.currentTime = time;
+      await waitFor(() => {
+        if (video.error) throw new Error("The video failed while moving to " + formatTime(time));
+        return !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < 1;
+      }, performance.now() + SEEK_MS, signal, () => "Could not reach " + formatTime(time) + ". The host may not support seeking");
+      await sleep(150);
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      let black;
+      try {
+        canvas.getContext("2d").drawImage(video, 0, 0);
+        black = isBlack(canvas);
+      } catch (error) {
+        throw new Error(error.name === "SecurityError" ? "CORS block: the host does not let web pages read this video" : "The frame could not be read");
+      }
+      if (black) throw new Error("Black frame at " + formatTime(time));
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      if (!blob) throw new Error("The JPG could not be created");
+      return { blob, time, note, width: canvas.width, height: canvas.height };
+    }
+
+    async function uploadImage(item, blob, key, signal) {
+      const request = new AbortController();
+      const abort = () => request.abort();
+      const timer = setTimeout(abort, UPLOAD_MS);
+      signal.addEventListener("abort", abort);
+      try {
+        const body = new FormData();
+        body.append("image", blob, item.fileName + ".jpg");
+        body.append("name", item.fileName);
+        const response = await fetch(UPLOAD_URL + "?key=" + encodeURIComponent(key), { method: "POST", body, signal: request.signal });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result || !result.success || !result.data || !result.data.url) {
+          const detail = result && result.error && result.error.message;
+          throw new Error("ImgBB upload failed: " + (detail || "status " + response.status));
+        }
+        return result.data.url;
+      } catch (error) {
+        if (error.name === "AbortError") throw new Error("ImgBB upload timed out");
+        if (error instanceof TypeError) throw new Error("ImgBB upload failed: could not reach ImgBB");
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+      }
+    }
+
+    function parseUrl(text) {
+      try {
+        const url = new URL(text);
+        return /^https?:$/.test(url.protocol) ? url : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function fileNameFor(url, index, position) {
+      let base = url.pathname.split("/").pop() || "";
+      try { base = decodeURIComponent(base); } catch (error) {}
+      base = base.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+      return (base || "video") + "-" + (index + 1) + "-" + (position === "10s" ? "10s" : position + "pct");
+    }
+
+    async function processItem(item, index, options) {
+      const { position, key, signal } = options;
+      const label = "Video " + (index + 1) + " of " + items.length;
+      let video = null;
+      ["meta", "play", "buffer"].forEach((name) => setStep(name, false));
+      try {
+        const url = parseUrl(item.url);
+        if (!url) throw new Error("Not a valid http or https link");
+        item.fileName = fileNameFor(url, index, position);
+        $("status").textContent = label + ": testing";
+        log("Testing " + item.url);
+        video = createVideo(item.url, true);
+        $("stage").append(video);
+        await checkVideo(video, item.url, signal);
+        setCountdown(0);
+        $("status").textContent = label + ": capturing";
+        const frame = await captureFrame(video, position, signal);
+        disposeVideo(video);
+        video = null;
+        item.time = frame.time;
+        item.note = frame.note;
+        item.width = frame.width;
+        item.height = frame.height;
+        item.previewUrl = URL.createObjectURL(frame.blob);
+        item.state = "uploading";
+        renderCard(item);
+        $("status").textContent = label + ": uploading";
+        item.imageUrl = await uploadImage(item, frame.blob, key, signal);
+        item.state = "done";
+        log("Done: " + item.imageUrl, "success");
+      } catch (error) {
+        if (signal.aborted) item.state = "stopped";
+        else {
+          item.state = "failed";
+          item.error = error.message;
+          log(error.message + ": " + item.url, "error");
+        }
+      } finally {
+        if (video) disposeVideo(video);
+        setCountdown(0);
+        renderCard(item);
+        renderOutputs();
+      }
+    }
+
+    async function start() {
+      const lines = $("urls").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const key = $("key").value.trim();
+      if (!lines.length) return showMessage("Paste at least one video link.", $("urls"));
+      if (!key) return showMessage("Add your ImgBB API key so photos can be uploaded.", $("key"));
+      showMessage("");
+      items.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+      const unique = [...new Set(lines)];
+      items = unique.map((url) => ({ url, state: "waiting" }));
+      $("grid").replaceChildren();
+      $("photos").hidden = true;
+      $("log").replaceChildren();
+      renderOutputs();
+      if (unique.length < lines.length) log("Skipped " + (lines.length - unique.length) + " repeated link(s)");
+      run = new AbortController();
+      const options = { position: document.querySelector('[name="position"]:checked').value, key, signal: run.signal };
+      $("extract").disabled = true;
+      $("extract").textContent = "Extracting…";
+      $("stop").hidden = false;
+      $("stage-text").hidden = true;
+      try {
+        for (let i = 0; i < items.length && !run.signal.aborted; i++) {
+          await processItem(items[i], i, options);
+        }
+      } finally {
+        const count = (state) => items.filter((item) => item.state === state).length;
+        const summary = (run.signal.aborted ? "Stopped" : "Finished") + ": " + count("done") + " successful, " + count("failed") + " failed";
+        const skipped = items.length - count("done") - count("failed");
+        $("status").textContent = summary + (skipped ? ", " + skipped + " not completed" : "");
+        log($("status").textContent);
+        run = null;
+        $("extract").disabled = false;
+        $("extract").textContent = "Extract Photos";
+        $("stop").hidden = true;
+        $("stage-text").hidden = false;
+      }
+    }
+
+    $("form").addEventListener("submit", (event) => { event.preventDefault(); if (!run) start(); });
+    $("stop").addEventListener("click", () => run && run.abort());
+
+    try { $("key").value = localStorage.getItem(KEY_STORAGE) || ""; } catch (error) {}
+    $("key").addEventListener("input", () => {
+      try { localStorage.setItem(KEY_STORAGE, $("key").value.trim()); } catch (error) {}
+    });
+
+    async function copyText(box) {
+      try {
+        await navigator.clipboard.writeText(box.value);
+        return true;
+      } catch (error) {
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, box.value.length);
+        try { return document.execCommand("copy"); } catch (fallbackError) { return false; }
+      }
+    }
+
+    document.querySelectorAll("[data-copy]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const copied = await copyText($(button.dataset.copy));
+        button.textContent = copied ? "Copied" : "Press and hold to copy";
+        setTimeout(() => { button.textContent = "Copy"; }, 1800);
+      });
+    });
+
+    const isInstalled = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    $("install").hidden = isInstalled;
+    function platform() {
+      if (/android/i.test(navigator.userAgent)) return "android";
+      const touchMac = /Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1;
+      return /iphone|ipad|ipod/i.test(navigator.userAgent) || touchMac ? "ios" : "desktop";
+    }
+    function openGuide() {
+      document.querySelectorAll("[data-platform]").forEach((section) => {
+        section.classList.toggle("current", section.dataset.platform === platform());
+      });
+      $("guide").showModal();
+    }
+    $("install").addEventListener("click", async () => {
+      if (!installPrompt) return openGuide();
+      const prompt = installPrompt;
+      installPrompt = null;
+      try { await prompt.prompt(); } catch (error) { openGuide(); }
+    });
+    addEventListener("appinstalled", () => { $("install").hidden = true; });
+
+    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.register("sw.js").catch((error) => console.info("Offline mode unavailable", error));
+    }
+  </script>
+</body>
+</html>
