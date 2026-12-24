@@ -259,7 +259,7 @@
         <div class="field">
           <label for="urls">Video URLs</label>
           <textarea id="urls" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="urls-hint" placeholder="https://example.com/clip-one.mp4&#10;https://example.com/clip-two.mp4"></textarea>
-          <p class="hint" id="urls-hint">One direct video link per line. Direct CORS first, then proxy fallback.</p>
+          <p class="hint" id="urls-hint">One direct video link per line. Termux local server first, then direct CORS and proxy fallback.</p>
         </div>
 
         <fieldset class="field">
@@ -276,7 +276,7 @@
         <div class="field">
           <label for="key">ImgBB API key</label>
           <input id="key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-hint">
-          <p class="hint" id="key-hint">Paste it once. Saved only in this browser and sent only to ImgBB.</p>
+          <p class="hint" id="key-hint">Paste it once. Saved only in this browser and sent only to ImgBB / Termux local API.</p>
         </div>
 
         <div class="field">
@@ -285,7 +285,7 @@
             <button class="btn" id="stop" type="button" hidden>Stop</button>
           </div>
           <p class="message" id="message" role="alert" hidden></p>
-          <p class="hint">Keep this screen open while it runs. Phones pause videos in the background.</p>
+          <p class="hint">Keep Termux running in the background with wake-lock while extracting.</p>
         </div>
       </form>
 
@@ -361,6 +361,8 @@
     const CHECK_MS = 15000;
     const SEEK_MS = 15000;
     const UPLOAD_MS = 60000;
+    const TERMUX_API = "http://127.0.0.1:8787/extract";
+    const TERMUX_TIMEOUT_MS = 50000;
     const UPLOAD_URL = "https://api.imgbb.com/1/upload";
     const KEY_STORAGE = "framegrab.imgbb-key";
     const $ = (id) => document.getElementById(id);
@@ -425,11 +427,14 @@
     }
 
     function renderCard(item) {
-      if (!item.previewUrl) return;
+      if (!item.previewUrl && item.state !== "done" && item.state !== "failed") return;
       const card = el("article", "glass card");
-      const img = el("img");
-      img.src = item.previewUrl;
-      img.alt = "Frame captured at " + formatTime(item.time);
+      if (item.previewUrl) {
+        const img = el("img");
+        img.src = item.previewUrl;
+        img.alt = "Frame captured at " + formatTime(item.time || 0);
+        card.append(img);
+      }
       const list = el("dl");
       const addRow = (label, content) => {
         const row = el("div");
@@ -438,18 +443,26 @@
         row.append(el("dt", "", label), value);
         list.append(row);
       };
-      addRow("Captured at", formatTime(item.time) + ", " + item.width + " × " + item.height + (item.note ? ". " + item.note : ""));
+      if (item.previewUrl) {
+        addRow("Captured at", formatTime(item.time || 0) + ", " + (item.width || 0) + " × " + (item.height || 0) + (item.note ? ". " + item.note : ""));
+      } else if (item.note) {
+        addRow("Capture info", item.note);
+      }
       addRow("Source video", link(item.url, "url"));
       if (item.state === "done") addRow("ImgBB link", link(item.imageUrl));
       else if (item.state === "failed") addRow("ImgBB link", el("span", "failed", item.error));
       else if (item.state === "stopped") addRow("ImgBB link", "Stopped before the upload finished");
       else addRow("ImgBB link", "Uploading…");
-      const download = el("a", "btn", "Download JPG");
-      download.href = item.previewUrl;
-      download.download = item.fileName + ".jpg";
+
       const body = el("div", "card-body");
-      body.append(list, download);
-      card.append(img, body);
+      body.append(list);
+      if (item.previewUrl) {
+        const download = el("a", "btn", "Download JPG");
+        download.href = item.previewUrl;
+        download.download = (item.fileName || "frame") + ".jpg";
+        body.append(download);
+      }
+      card.append(body);
       if (item.card) item.card.replaceWith(card);
       else $("grid").append(card);
       item.card = card;
@@ -605,6 +618,27 @@
       }
     }
 
+    async function extractViaTermux(url, position, key, signal) {
+      const seekSec = position === "10s" ? 10 : 10;
+      const request = new AbortController();
+      const abort = () => request.abort();
+      const timer = setTimeout(abort, TERMUX_TIMEOUT_MS);
+      signal.addEventListener("abort", abort);
+      try {
+        const res = await fetch(TERMUX_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, apiKey: key, seekSec }),
+          signal: request.signal
+        });
+        if (!res.ok) throw new Error("Termux HTTP " + res.status);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+      }
+    }
+
     function parseUrl(text) {
       try {
         const url = new URL(text);
@@ -629,6 +663,26 @@
         const url = parseUrl(item.url);
         if (!url) throw new Error("Not a valid http or https link");
         item.fileName = fileNameFor(url, index, position);
+
+        try {
+          $("status").textContent = label + ": extracting via Termux";
+          log("Trying Termux API for " + item.url);
+          const local = await extractViaTermux(item.url, position, key, signal);
+          if (local && local.ok && local.imageUrl) {
+            item.imageUrl = local.imageUrl;
+            item.time = position === "10s" ? 10 : 0;
+            item.note = "Extracted via Termux";
+            item.state = "done";
+            log("Termux done: " + item.imageUrl, "success");
+            return;
+          }
+          if (local && !local.ok) {
+            log("Termux failed (" + (local.error || "error") + "), trying browser fallback", "error");
+          }
+        } catch (termuxError) {
+          if (signal.aborted) throw termuxError;
+          log("Termux unavailable (" + termuxError.message + "), trying browser fallback", "error");
+        }
 
         let frame = null;
         let lastError = null;
