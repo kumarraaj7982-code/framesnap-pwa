@@ -1,264 +1,391 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="hi">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bulk Video Frame Extractor</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Framegrab: video links to photos</title>
+  <meta name="theme-color" content="#07070d">
+  <meta name="color-scheme" content="dark">
   <style>
     :root {
-      --bg: #0f0f1a; --card: rgba(255,255,255,0.06); --border: rgba(255,255,255,0.12);
-      --accent: #ff246e; --accent2: #8b5cf6; --text: #f3f4f6; --muted: #9ca3af;
+      --base: #07070d; --pink: #ff246e; --violet: #8b5cf6;
+      --violet-text: #bda6ff; --pink-text: #ff7ba6; --text: #f3f1fa;
+      --muted: #aaa6bd; --glass: rgba(255, 255, 255, .045);
+      --well: rgba(3, 3, 8, .55); --line: rgba(255, 255, 255, .11);
+      --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
     }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; padding: 16px; background: radial-gradient(circle at top right, #1f1135, var(--bg)); color: var(--text); min-height: 100vh; }
-    h2 { margin: 0 0 6px; font-size: 1.3rem; }
-    p { margin: 0 0 10px; font-size: 0.85rem; color: var(--muted); }
-    textarea { width: 100%; height: 120px; padding: 10px 12px; background: rgba(0,0,0,0.4); color: #fff; border: 1px solid var(--border); border-radius: 12px; font-size: 0.85rem; resize: vertical; }
-    .controls { display: flex; gap: 10px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
-    select, button { padding: 10px 16px; border-radius: 10px; border: none; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
-    select { background: var(--card); color: #fff; border: 1px solid var(--border); }
-    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; flex: 1; }
-    .btn-copy { background: rgba(139,92,246,0.25); color: #ddd6fe; border: 1px solid var(--border); width: 100%; margin-top: 8px; }
-    #status { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; }
-    #uploadLog { font-size: 0.78rem; color: #fbbf24; margin-top: 6px; white-space: pre-line; }
-    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-    .card img { width: 100%; height: 140px; object-fit: cover; display: block; background: #000; }
-    .card-body { padding: 8px; }
-    .title-text { font-size: 0.8rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .url-text { font-size: 0.7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 4px 0 6px; }
-    .dl-btn { display: block; text-align: center; text-decoration: none; background: rgba(255,36,110,0.2); color: #ff6b9d; padding: 6px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; }
-    .box-section { margin-top: 18px; }
-    .box-title { font-size: 0.95rem; font-weight: 700; margin-bottom: 6px; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { background: var(--base); }
+    body {
+      margin: 0; color: var(--text); min-height: 100vh;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(70vmax 50vmax at 100% -5%, rgba(139, 92, 246, .30), transparent 65%),
+        radial-gradient(60vmax 45vmax at -15% 55%, rgba(255, 36, 110, .17), transparent 65%),
+        var(--base);
+    }
+    h1, h2, p { margin: 0; }
+    button, input, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    a { color: var(--violet-text); overflow-wrap: anywhere; }
+    .app { max-width: 1120px; margin: 0 auto; padding: 16px 16px 40px; display: grid; gap: 16px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand svg { width: 36px; height: 36px; }
+    .brand h1 { font-size: 1.3rem; font-weight: 750; }
+    .glass {
+      background: var(--glass); border: 1px solid var(--line); border-radius: 20px;
+      -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
+    }
+    .panel { padding: 18px; }
+    .workspace { display: grid; gap: 16px; }
+    .controls { display: grid; gap: 18px; align-content: start; }
+    .field { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; }
+    .field > label, legend { font-weight: 650; padding: 0; }
+    .hint { color: var(--muted); font-size: .86rem; }
+    textarea, input[type="password"] {
+      width: 100%; background: var(--well); border: 1px solid var(--line);
+      border-radius: 12px; padding: 12px; font-family: var(--mono); font-size: 15px;
+    }
+    textarea { min-height: 140px; resize: vertical; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chips label { position: relative; }
+    .chips input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .chips span { display: block; padding: 9px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--glass); font-weight: 600; font-size: .92rem; }
+    .chips input:checked + span { background: var(--violet); border-color: var(--violet); color: var(--base); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+      padding: 9px 16px; border-radius: 12px; border: 1px solid var(--line);
+      background: rgba(255, 255, 255, .07); font-weight: 650; white-space: nowrap;
+    }
+    .btn.primary { background: var(--pink); border-color: var(--pink); color: var(--base); font-weight: 750; min-height: 52px; flex: 1; }
+    .actions { display: flex; gap: 10px; }
+    .message { color: var(--pink-text); font-size: .92rem; }
+    .monitor { display: grid; gap: 12px; align-content: start; }
+    .stage {
+      position: relative; aspect-ratio: 16 / 9; background: #020205;
+      border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+      display: grid; place-items: center; color: var(--muted); text-align: center;
+    }
+    .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .countdown { height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+    .countdown i { display: block; height: 100%; background: var(--pink); transform-origin: left; transform: scaleX(0); }
+    .steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 16px; font-size: .9rem; color: var(--muted); }
+    .steps li::before { content: "○ "; }
+    .steps li.ok { color: var(--text); }
+    .steps li.ok::before { content: "✓ "; color: var(--violet-text); font-weight: 800; }
+    .log {
+      list-style: none; margin: 0; padding: 10px 12px; height: 170px; overflow: auto;
+      background: var(--well); border: 1px solid var(--line); border-radius: 12px;
+      font: .8rem/1.5 var(--mono); color: var(--muted);
+    }
+    .log .error { color: var(--pink-text); }
+    .log .success { color: var(--violet-text); }
+    .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+    .card { overflow: hidden; display: flex; flex-direction: column; }
+    .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #020205; display: block; }
+    .card-body { padding: 12px; display: grid; gap: 8px; }
+    .outputs { display: grid; gap: 14px; }
+    .output { padding: 16px; display: grid; gap: 10px; }
+    .output-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .output textarea { min-height: 120px; font-size: .82rem; white-space: pre; }
+    @media (min-width: 860px) {
+      .workspace { grid-template-columns: 1.08fr 1fr; gap: 20px; }
+      .outputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
   </style>
 </head>
 <body>
-  <h2>Bulk Video Frame Extractor</h2>
-  <p>Har line mein ek direct video link daalein (Termux local API pehle try hoga, warna browser fallback):</p>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M8 22V8h14M42 8h14v14M56 42v14H42M22 56H8V42" fill="none" stroke="#8b5cf6" stroke-width="5"/>
+          <path d="M25 20l22 12-22 12z" fill="#ff246e"/>
+        </svg>
+        <h1>Framegrab</h1>
+      </div>
+    </header>
 
-  <textarea id="links" placeholder="https://example.com/video1.mp4&#10;https://example.com/video2.mp4"></textarea>
+    <main class="workspace">
+      <form class="glass panel controls" id="form" novalidate>
+        <div class="field">
+          <label for="urls">Video URLs</label>
+          <textarea id="urls" placeholder="https://example.com/video1.mp4&#10;https://example.com/video2.mp4"></textarea>
+          <p class="hint">Termux local API (127.0.0.1:8787) पहले try होगा, फिर browser fallback।</p>
+        </div>
 
-  <div class="controls">
-    <select id="framePos">
-      <option value="0.1">Start Scene (10%)</option>
-      <option value="0.3" selected>Mid-Early Scene (30%)</option>
-      <option value="0.5">Middle Scene (50%)</option>
-      <option value="0.7">Late Scene (70%)</option>
-    </select>
-    <button class="btn-primary" onclick="startExtraction()">Extract Photos</button>
-  </div>
+        <fieldset class="field">
+          <legend>Capture position</legend>
+          <div class="chips">
+            <label><input type="radio" name="position" value="10s" checked><span>10th Second</span></label>
+            <label><input type="radio" name="position" value="0.1"><span>10%</span></label>
+            <label><input type="radio" name="position" value="0.3"><span>30%</span></label>
+            <label><input type="radio" name="position" value="0.5"><span>50%</span></label>
+            <label><input type="radio" name="position" value="0.7"><span>70%</span></label>
+          </div>
+        </fieldset>
 
-  <div id="status">Ready.</div>
-  <div class="grid" id="gallery"></div>
+        <div class="field">
+          <label for="key">ImgBB API key</label>
+          <input id="key" type="password" autocomplete="off">
+          <p class="hint">Browser में localStorage में save रहेगा।</p>
+        </div>
 
-  <div class="box-section">
-    <div class="box-title">Video Links</div>
-    <textarea id="videoLinksBox" readonly></textarea>
-    <button class="btn-copy" onclick="copyBox('videoLinksBox')">Copy Video Links</button>
-  </div>
+        <div class="actions">
+          <button class="btn primary" id="extract" type="submit">Extract Photos</button>
+          <button class="btn" id="stop" type="button" hidden>Stop</button>
+        </div>
+        <p class="message" id="message" role="alert" hidden></p>
+      </form>
 
-  <div class="box-section">
-    <div class="box-title">Image Links</div>
-    <textarea id="imageLinksBox" readonly></textarea>
-    <div id="uploadLog"></div>
-    <button class="btn-copy" onclick="copyBox('imageLinksBox')">Copy Image Links</button>
-  </div>
+      <section class="glass panel monitor">
+        <h2>Video check</h2>
+        <div class="stage" id="stage"><p id="stage-text">Termux / Browser frame check यहाँ दिखेगा।</p></div>
+        <div class="countdown"><i id="countdown"></i></div>
+        <ul class="steps">
+          <li id="step-meta">Metadata</li>
+          <li id="step-play">Playback</li>
+          <li id="step-buffer">Buffering</li>
+        </ul>
+        <p id="status" role="status">Ready</p>
+        <ul class="log" id="log"><li>No activity yet.</li></ul>
+      </section>
+    </main>
 
-  <div class="box-section">
-    <div class="box-title">Failed Links</div>
-    <textarea id="failedLinksBox" readonly></textarea>
-    <button class="btn-copy" onclick="copyBox('failedLinksBox')">Copy Failed Links</button>
-  </div>
+    <section id="photos" hidden>
+      <h2>Photos</h2>
+      <div class="grid" id="grid"></div>
+    </section>
 
-  <div class="box-section">
-    <div class="box-title">Titles / Keywords</div>
-    <textarea id="titlesBox" readonly></textarea>
-    <button class="btn-copy" onclick="copyBox('titlesBox')">Copy Titles</button>
+    <section class="outputs">
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-videos">Video Links (<span id="count-videos">0</span>)</label>
+          <button class="btn" type="button" data-copy="out-videos">Copy</button>
+        </div>
+        <textarea id="out-videos" readonly></textarea>
+      </div>
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-images">Image Links (<span id="count-images">0</span>)</label>
+          <button class="btn" type="button" data-copy="out-images">Copy</button>
+        </div>
+        <textarea id="out-images" readonly></textarea>
+      </div>
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-failed">Failed Links (<span id="count-failed">0</span>)</label>
+          <button class="btn" type="button" data-copy="out-failed">Copy</button>
+        </div>
+        <textarea id="out-failed" readonly></textarea>
+      </div>
+      <div class="glass output">
+        <div class="output-head">
+          <label for="out-titles">Titles / Keywords (<span id="count-titles">0</span>)</label>
+          <button class="btn" type="button" data-copy="out-titles">Copy</button>
+        </div>
+        <textarea id="out-titles" readonly></textarea>
+      </div>
+    </section>
   </div>
 
   <script>
-    const IMGBB_API_KEY = 'a78a3a0ee3d98f5330a017cd0c7478a9';
-    const IMGBB_UPLOAD_URL = 'https://api.imgbb.com/1/upload';
-    const TERMUX_EXTRACT_URL = 'http://127.0.0.1:8787/extract';
+    "use strict";
+    const TERMUX_API = "http://127.0.0.1:8787/extract";
+    const UPLOAD_URL = "https://api.imgbb.com/1/upload";
+    const KEY_STORAGE = "framegrab.imgbb-key";
+    const STOP_WORDS = new Set(["mp4","webm","mov","m3u8","mkv","video","videos","clip","download","hd","480p","720p","1080p","srv","cdn","file"]);
+    const $ = (id) => document.getElementById(id);
 
-    const videoUrls = [], imageUrls = [], failedUrls = [], videoTitles = [];
+    let items = [];
+    let controller = null;
 
-    const STOP_WORDS = new Set([
-      'mp4', 'webm', 'mov', 'm3u8', 'mkv', 'avi', 'flv', 'video', 'videos',
-      'clip', 'clips', 'download', 'dl', 'watch', 'stream', 'hd', 'sd',
-      '480p', '720p', '1080p', '2160p', '4k', 'srv', 'cdn', 'file', 'files'
-    ]);
-
-    function splitCamel(str) {
-      return str
-        .replace(/([a-z])([A-Z])/g, '$1 $2')
-        .replace(/([A-Za-z])(\d)/g, '$1 $2')
-        .replace(/(\d)([A-Za-z])/g, '$1 $2');
+    function log(msg, type = "") {
+      const li = document.createElement("li");
+      li.className = type;
+      li.textContent = new Date().toLocaleTimeString([], { hour12: false }) + " " + msg;
+      $("log").append(li);
+      $("log").scrollTop = $("log").scrollHeight;
     }
 
-    function extractKeywordsFromUrl(rawUrl, fallbackIndex) {
+    function extractTitle(rawUrl, idx) {
       try {
         const u = new URL(rawUrl);
-        const paramKeys = ['title', 'name', 'label', 'q', 'query', 'v', 'id', 'file'];
-        let candidate = '';
-
-        for (const k of paramKeys) {
-          const val = u.searchParams.get(k);
-          if (val && val.trim().length >= 2) {
-            candidate = val.trim();
-            break;
-          }
-        }
-
-        if (!candidate) {
-          const parts = u.pathname.split('/').filter(Boolean);
-          const last = decodeURIComponent(parts.pop() || '');
-          const prev = decodeURIComponent(parts.pop() || '');
-          const cleanLast = last.replace(/\.[a-z0-9]{2,5}$/i, '');
-          const isCodeOnly = /^[a-z0-9_-]{1,10}$/i.test(cleanLast) && !/[a-z]{4,}/i.test(cleanLast);
-          candidate = isCodeOnly && prev ? `${prev} ${cleanLast}` : cleanLast;
-        } else {
-          candidate = decodeURIComponent(candidate);
-        }
-
-        candidate = candidate.replace(/\+/g, ' ');
-        candidate = splitCamel(candidate);
-
-        const tokens = candidate
-          .replace(/[^\p{L}\p{N}\s_-]+/gu, ' ')
+        const raw = u.searchParams.get("title") || u.searchParams.get("name") || decodeURIComponent(u.pathname.split("/").pop() || "");
+        const words = raw
+          .replace(/\.[a-z0-9]{2,5}$/i, "")
+          .replace(/([a-z])([A-Z])/g, "$1 $2")
+          .replace(/[^\p{L}\p{N}\s_-]+/gu, " ")
           .split(/[\s_-]+/)
-          .map(t => t.trim().toLowerCase())
-          .filter(t => t && !STOP_WORDS.has(t) && !/^[0-9a-f]{16,}$/i.test(t));
-
-        const unique = [...new Set(tokens)];
-        if (!unique.length) return `Video ${fallbackIndex}`;
-
-        return unique
-          .slice(0, 8)
-          .map((w, idx) => idx === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)
-          .join(' ');
+          .map((w) => w.trim().toLowerCase())
+          .filter((w) => w && !STOP_WORDS.has(w) && !/^[0-9a-f]{16,}$/i.test(w));
+        const uniq = [...new Set(words)];
+        if (!uniq.length) return "Video " + idx;
+        return uniq.slice(0, 8).map((w, i) => i === 0 ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
       } catch {
-        return `Video ${fallbackIndex}`;
+        return "Video " + idx;
       }
     }
 
-    function buildTitleFromUrl(url, fallbackIndex) {
-      return extractKeywordsFromUrl(url, fallbackIndex);
+    function renderOutputs() {
+      const done = items.filter((x) => x.state === "done");
+      const failed = items.filter((x) => x.state === "failed");
+      const map = {
+        videos: done.map((x) => x.url),
+        images: done.map((x) => x.imageUrl),
+        failed: failed.map((x) => x.url),
+        titles: done.map((x) => x.title)
+      };
+      for (const [k, arr] of Object.entries(map)) {
+        $("out-" + k).value = arr.join("\n");
+        $("count-" + k).textContent = arr.length;
+      }
     }
 
-    function syncBoxes() {
-      videoLinksBox.value = videoUrls.join('\n');
-      imageLinksBox.value = imageUrls.join('\n');
-      failedLinksBox.value = failedUrls.join('\n');
-      titlesBox.value = videoTitles.join('\n');
-    }
-
-    function copyBox(id) {
-      const el = document.getElementById(id);
-      if (el.value) navigator.clipboard?.writeText(el.value);
-    }
-
-    async function tryTermux(url) {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 50000);
+    async function tryTermux(url, pos, key, signal) {
+      const t = setTimeout(() => controller?.abort(), 50000);
       try {
-        const res = await fetch(TERMUX_EXTRACT_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, apiKey: IMGBB_API_KEY, seekSec: 10 }),
-          signal: ctrl.signal
+        const res = await fetch(TERMUX_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, apiKey: key, seekSec: pos === "10s" ? 10 : 5 }),
+          signal
         });
-        if (!res.ok) return { ok: false, error: `Termux HTTP ${res.status}` };
+        if (!res.ok) return { ok: false, error: "HTTP " + res.status };
         return await res.json();
       } catch (e) {
-        return { ok: false, error: e.name === 'AbortError' ? 'Termux timeout' : 'Termux offline' };
-      } finally { clearTimeout(t); }
-    }
-
-    async function startExtraction() {
-      const urls = links.value.split('\n').map(u => u.trim()).filter(u => /^https?:\/\//i.test(u));
-      const pos = parseFloat(framePos.value);
-      videoUrls.length = imageUrls.length = failedUrls.length = videoTitles.length = 0;
-      gallery.innerHTML = '';
-      uploadLog.textContent = '';
-      syncBoxes();
-
-      if (!urls.length) { status.textContent = 'Pehle kam se kam ek valid link daalein!'; return; }
-
-      for (let i = 0; i < urls.length; i++) {
-        const url = urls[i];
-        const title = buildTitleFromUrl(url, i + 1);
-        status.textContent = `Processing ${i + 1} / ${urls.length}...`;
-
-        const local = await tryTermux(url);
-        if (local?.ok && local.imageUrl) {
-          videoUrls.push(url); imageUrls.push(local.imageUrl); videoTitles.push(title);
-          syncBoxes(); continue;
-        }
-
-        const captured = await captureFrame(url, pos, i + 1);
-        if (!captured) {
-          failedUrls.push(url);
-          uploadLog.textContent += `${url} -> ${local?.error || 'Browser CORS/load failed'}\n`;
-          syncBoxes(); continue;
-        }
-
-        const uploadRes = await uploadToImgbb(captured.blob, captured.fileName);
-        if (!uploadRes.url) {
-          failedUrls.push(url);
-          uploadLog.textContent += `${url} -> ImgBB: ${uploadRes.error}\n`;
-          syncBoxes(); continue;
-        }
-
-        videoUrls.push(url); imageUrls.push(uploadRes.url); videoTitles.push(title);
-        syncBoxes();
-
-        const card = document.createElement('div');
-        card.className = 'card';
-        card.innerHTML = `<img src="${captured.dataUrl}" alt="${title}" /><div class="card-body"><div class="title-text">${title}</div><div class="url-text">${url}</div><a class="dl-btn" href="${captured.dataUrl}" download="${captured.fileName}">Download JPG</a></div>`;
-        gallery.appendChild(card);
+        return { ok: false, error: e.name === "AbortError" ? "Timeout" : "Termux offline" };
+      } finally {
+        clearTimeout(t);
       }
-      status.textContent = `Done! ${videoUrls.length} success, ${failedUrls.length} failed.`;
     }
 
-    function captureFrame(url, posRatio, index) {
+    function captureBrowser(url, pos, signal) {
       return new Promise((resolve) => {
-        const video = document.createElement('video');
-        video.crossOrigin = 'anonymous';
-        video.muted = true; video.playsInline = true; video.preload = 'metadata';
-        video.src = url;
-        let settled = false;
-        const done = (val) => { if (settled) return; settled = true; clearTimeout(timeout); resolve(val); };
-        const timeout = setTimeout(() => done(null), 15000);
+        const v = document.createElement("video");
+        v.crossOrigin = "anonymous";
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = "metadata";
+        v.src = url;
+        $("stage").replaceChildren(v);
 
-        video.addEventListener('loadedmetadata', () => {
-          const target = video.duration ? video.duration * posRatio : 2;
-          video.currentTime = Math.min(target, Math.max(0, (video.duration || 2) - 0.5));
+        const finish = (res) => { clearTimeout(timer); v.pause(); v.removeAttribute("src"); v.load(); resolve(res); };
+        const timer = setTimeout(() => finish(null), 15000);
+        signal.addEventListener("abort", () => finish(null), { once: true });
+
+        v.addEventListener("loadedmetadata", () => {
+          $("step-meta").classList.add("ok");
+          const target = pos === "10s" ? 10 : (v.duration || 2) * Number(pos);
+          v.currentTime = Math.min(target, Math.max(0, (v.duration || 2) - 0.5));
         });
-        video.addEventListener('seeked', () => {
+        v.addEventListener("seeked", () => {
+          $("step-play").classList.add("ok");
           try {
-            const canvas = document.createElement('canvas');
-            canvas.width = video.videoWidth || 640; canvas.height = video.videoHeight || 360;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-            canvas.toBlob((blob) => done(blob ? { blob, dataUrl, fileName: `thumb_${index}.jpg` } : null), 'image/jpeg', 0.85);
-          } catch { done(null); }
+            const c = document.createElement("canvas");
+            c.width = v.videoWidth || 640;
+            c.height = v.videoHeight || 360;
+            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+            $("step-buffer").classList.add("ok");
+            const dataUrl = c.toDataURL("image/jpeg", 0.85);
+            c.toBlob((blob) => finish(blob ? { blob, dataUrl } : null), "image/jpeg", 0.85);
+          } catch { finish(null); }
         });
-        video.addEventListener('error', () => done(null));
+        v.addEventListener("error", () => finish(null));
       });
     }
 
-    async function uploadToImgbb(blob, fileName) {
-      try {
-        const fd = new FormData();
-        fd.append('image', blob, fileName);
-        const res = await fetch(`${IMGBB_UPLOAD_URL}?key=${encodeURIComponent(IMGBB_API_KEY)}`, { method: 'POST', body: fd });
-        if (!res.ok) return { url: null, error: `HTTP ${res.status}` };
-        const data = await res.json();
-        return { url: data?.data?.url || data?.data?.display_url || null, error: data?.error?.message || null };
-      } catch { return { url: null, error: 'Network / CORS Error' }; }
+    async function uploadImgbb(blob, key) {
+      const fd = new FormData();
+      fd.append("image", blob, "frame.jpg");
+      const res = await fetch(UPLOAD_URL + "?key=" + encodeURIComponent(key), { method: "POST", body: fd });
+      const data = await res.json().catch(() => null);
+      return data?.data?.url || null;
     }
+
+    async function start(e) {
+      e.preventDefault();
+      if (controller) return;
+      const urls = [...new Set($("urls").value.split(/\r?\n/).map((s) => s.trim()).filter((s) => /^https?:\/\//i.test(s)))];
+      const key = $("key").value.trim();
+      const pos = document.querySelector('[name="position"]:checked').value;
+      if (!urls.length) { $("message").textContent = "कम से कम एक लिंक डालें।"; $("message").hidden = false; return; }
+      if (!key) { $("message").textContent = "ImgBB API key डालें।"; $("message").hidden = false; return; }
+      $("message").hidden = true;
+
+      items = urls.map((url, i) => ({ url, title: extractTitle(url, i + 1), state: "waiting" }));
+      $("grid").replaceChildren();
+      $("photos").hidden = true;
+      $("log").replaceChildren();
+      renderOutputs();
+
+      controller = new AbortController();
+      $("extract").disabled = true;
+      $("extract").textContent = "Extracting…";
+      $("stop").hidden = false;
+
+      for (let i = 0; i < items.length && !controller.signal.aborted; i++) {
+        const item = items[i];
+        ["meta", "play", "buffer"].forEach((s) => $("step-" + s).classList.remove("ok"));
+        $("status").textContent = `Video ${i + 1} of ${items.length}: trying Termux`;
+        log("Termux: " + item.url);
+
+        const local = await tryTermux(item.url, pos, key, controller.signal);
+        if (local?.ok && local.imageUrl) {
+          item.imageUrl = local.imageUrl;
+          item.state = "done";
+          log("Done (Termux): " + item.imageUrl, "success");
+          renderOutputs();
+          continue;
+        }
+
+        $("status").textContent = `Video ${i + 1} of ${items.length}: browser fallback`;
+        const cap = await captureBrowser(item.url, pos, controller.signal);
+        if (!cap) {
+          item.state = "failed";
+          log("Failed: " + item.url, "error");
+          renderOutputs();
+          continue;
+        }
+
+        const imgUrl = await uploadImgbb(cap.blob, key);
+        if (!imgUrl) {
+          item.state = "failed";
+          log("ImgBB failed: " + item.url, "error");
+          renderOutputs();
+          continue;
+        }
+
+        item.imageUrl = imgUrl;
+        item.state = "done";
+        const card = document.createElement("article");
+        card.className = "glass card";
+        card.innerHTML = `<img src="${cap.dataUrl}" alt="${item.title}"><div class="card-body"><strong>${item.title}</strong><a href="${imgUrl}" target="_blank">${imgUrl}</a><a class="btn" href="${cap.dataUrl}" download="frame-${i+1}.jpg">Download JPG</a></div>`;
+        $("grid").append(card);
+        $("photos").hidden = false;
+        log("Done: " + imgUrl, "success");
+        renderOutputs();
+      }
+
+      $("status").textContent = "Finished";
+      controller = null;
+      $("extract").disabled = false;
+      $("extract").textContent = "Extract Photos";
+      $("stop").hidden = true;
+    }
+
+    $("form").addEventListener("submit", start);
+    $("stop").addEventListener("click", () => controller?.abort());
+    try { $("key").value = localStorage.getItem(KEY_STORAGE) || ""; } catch {}
+    $("key").addEventListener("input", () => { try { localStorage.setItem(KEY_STORAGE, $("key").value.trim()); } catch {} });
+    document.querySelectorAll("[data-copy]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const box = $(btn.dataset.copy);
+        if (box.value) navigator.clipboard?.writeText(box.value);
+      });
+    });
   </script>
 </body>
 </html>
