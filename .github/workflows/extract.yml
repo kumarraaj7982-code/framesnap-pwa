@@ -1,0 +1,66 @@
+name: Extract Video Frames to ImgBB
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_urls:
+        description: "Direct video URLs (one per line)"
+        required: true
+        type: string
+      seek_seconds:
+        description: "Frame time in seconds (e.g. 10)"
+        required: true
+        default: "10"
+        type: string
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg curl jq
+
+      - name: Process URLs
+        env:
+          IMGBB_KEY: ${{ secrets.IMGBB_API_KEY }}
+          VIDEO_URLS: ${{ inputs.video_urls }}
+          SEEK_SEC: ${{ inputs.seek_seconds }}
+        run: |
+          set +e
+          : > videos.txt
+          : > images.txt
+          : > failed.txt
+
+          while IFS= read -r url; do
+            url="$(echo "$url" | xargs)"
+            [ -z "$url" ] && continue
+
+            out_jpg="frame.jpg"
+            rm -f "$out_jpg" upload.json
+
+            ffmpeg -loglevel error -y -ss "$SEEK_SEC" -i "$url" -frames:v 1 -q:v 2 "$out_jpg"
+            if [ ! -s "$out_jpg" ]; then
+              echo "$url" >> failed.txt
+              continue
+            fi
+
+            curl -sS -X POST "https://api.imgbb.com/1/upload?key=${IMGBB_KEY}" \
+              -F "image=@${out_jpg}" > upload.json
+
+            img_url="$(jq -r '.data.url // empty' upload.json)"
+            if [ -n "$img_url" ]; then
+              echo "$url" >> videos.txt
+              echo "$img_url" >> images.txt
+            else
+              echo "$url" >> failed.txt
+            fi
+          done <<< "$VIDEO_URLS"
+
+          echo "=== VIDEO LINKS ==="
+          cat videos.txt
+          echo ""
+          echo "=== IMAGE LINKS ==="
+          cat images.txt
+          echo ""
+          echo "=== ERROR / FAILED VIDEO LINKS ==="
+          cat failed.txt
