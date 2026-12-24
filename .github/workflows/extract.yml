@@ -25,20 +25,31 @@ jobs:
           IMGBB_KEY: ${{ secrets.IMGBB_API_KEY }}
           VIDEO_URLS: ${{ inputs.video_urls }}
           SEEK_SEC: ${{ inputs.seek_seconds }}
+          UA: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         run: |
           set +e
           : > videos.txt
           : > images.txt
           : > failed.txt
 
-          while IFS= read -r url; do
-            url="$(echo "$url" | xargs)"
+          while IFS= read -r raw_url; do
+            url="$(echo "$raw_url" | tr -d '\r' | xargs)"
             [ -z "$url" ] && continue
+
+            origin_ref="$(echo "$url" | awk -F/ '{print $1"//"$3"/"}')"
+            code="$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 15 \
+              -A "$UA" -e "$origin_ref" "$url")"
+            echo "CHECK $code -> $url"
 
             out_jpg="frame.jpg"
             rm -f "$out_jpg" upload.json
 
-            ffmpeg -loglevel error -y -ss "$SEEK_SEC" -i "$url" -frames:v 1 -q:v 2 "$out_jpg"
+            ffmpeg -loglevel error -y \
+              -user_agent "$UA" \
+              -headers "Referer: ${origin_ref}"$'\r\n'"Origin: ${origin_ref%/}"$'\r\n' \
+              -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 \
+              -ss "$SEEK_SEC" -i "$url" -frames:v 1 -q:v 2 "$out_jpg"
+
             if [ ! -s "$out_jpg" ]; then
               echo "$url" >> failed.txt
               continue
@@ -64,3 +75,13 @@ jobs:
           echo ""
           echo "=== ERROR / FAILED VIDEO LINKS ==="
           cat failed.txt
+
+      - name: Upload result lists
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: framegrab-lists
+          path: |
+            videos.txt
+            images.txt
+            failed.txt
